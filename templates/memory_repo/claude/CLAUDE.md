@@ -41,7 +41,10 @@ by asking whether memory is up to date, remind me to run
   no tag.
 - The `description:` frontmatter field IS the index line: MEMORY.md is
   generated from frontmatter by a pre-commit hook, never hand-edited.
-  Write descriptions to stand alone; after writing a memory file, do
+  Write descriptions to stand alone and under 250 characters (or the
+  store's row in `prune-limits.tsv`, if it sets another limit): every
+  description is loaded at every session start, and Claude Code loads
+  only the first 25KB of the index. After writing a memory file, do
   NOT append to MEMORY.md.
 - Ignore `inbox/` subdirectories in memory stores when recalling; they
   hold unreviewed drafts from other harnesses. When asked to review an

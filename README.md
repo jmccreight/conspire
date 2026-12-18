@@ -165,7 +165,18 @@ Memory: nothing yet -- one project store (memory/<name>/) per project, created o
 
 After install, you'll want to reconcile any files which were moved above. You could diff each `*.pre-bootstrap.*` file (listed above) against the memory repo's starter (`claude/CLAUDE.md`, `claude/settings.json`, etc.), copy what you want to keep into the memory repo, then delete the backup. Once you've finished this work, run `conspire check`.
 
-The conspire conventions found in your new `CLAUDE.md` file instruct the agent on how to use and manage conspire. Conspire conventions in the `CLAUDE.md` also describe **how** to write memories. These may evolve. Currently the main convention is to put unfinished work under a line `**Open:**`. This is a convenient way to help collect work still in progress (i.e. todos).
+Keep two parts of the starter `CLAUDE.md` when you reconcile; conspire
+depends on them:
+
+- **Session startup** tells the agent to show the status block and to
+  prompt you to register a new project.
+- **The `description:` convention** tells the agent that each memory
+  file's `description:` is its index line, to keep it under 250
+  characters, and not to edit `MEMORY.md`.
+
+The other conventions there are optional and may evolve. The main one
+is to put unfinished work under a line `**Open:**`, which helps collect
+work still in progress (i.e. todos).
 
 ### Register a new project
 
