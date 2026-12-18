@@ -320,28 +320,28 @@ def memory_state(memory_repo, proj):
 
 
 def prune_limits(memory_repo, store):
-    """(lines, chars) for a store from <memory_repo>/prune-limits.tsv:
-    the store's row, else the default row, else 200/250. The same
-    file the memory-prune skill reads and writes."""
-    lines, chars = 200, 250
+    """Maximum characters in one `description:` for a store, from
+    <memory_repo>/prune-limits.tsv (store, description_chars, set):
+    the store's row, else the default row, else 250. The same file
+    the memory-prune skill reads and writes."""
     f = memory_repo / "prune-limits.tsv"
     if not f.is_file():
-        return lines, chars
+        return 250
     rows = {}
     for ln in f.read_text(encoding="utf-8").splitlines():
         p = ln.split("\t")
-        if len(p) >= 3 and not ln.startswith("#"):
+        if len(p) >= 2 and not ln.startswith("#"):
             try:
-                rows[p[0]] = (int(p[1]), int(p[2]))
+                rows[p[0]] = int(p[1])
             except ValueError:
                 pass
-    return rows.get(store) or rows.get("default") or (lines, chars)
+    return rows.get(store) or rows.get("default") or 250
 
 
-def store_stats(store_dir, lines, chars):
-    """(n_files, n_over_lines, n_over_chars) over the store's top-level
+def store_stats(store_dir, chars):
+    """(n_files, n_descriptions_over_chars) over the store's top-level
     *.md except MEMORY.md; inbox/ is a subdirectory, so it is skipped."""
-    n = over_l = over_c = 0
+    n = over = 0
     for f in store_dir.iterdir():
         if not f.is_file() or f.suffix.lower() != ".md" or f.name == "MEMORY.md":
             continue
@@ -350,27 +350,25 @@ def store_stats(store_dir, lines, chars):
             text = f.read_text(encoding="utf-8")
         except Exception:
             continue
-        if text.count("\n") + 1 > lines:
-            over_l += 1
         _, desc, _ = parse_frontmatter(text)
         if desc and len(desc) > chars:
-            over_c += 1
-    return n, over_l, over_c
+            over += 1
+    return n, over
 
 
 def store_summary(memory_repo, detail):
-    """'(N files; within CHAR & LINE limits)' or '(N files; over LINE
-    limit: ...; over CHAR limit: ...)' for a VERSION CONTROLLED memory
-    line; '' if the store dir is missing."""
+    """'(N files; all descriptions within C chars)' or '(N files; K
+    descriptions over C chars)' for a VERSION CONTROLLED memory line,
+    and whether any is over; '' if the store dir is missing."""
     store_dir = Path(detail[3:]).expanduser()
     if not store_dir.is_dir():
         return "", False
-    n, over_l, over_c = store_stats(store_dir, *prune_limits(memory_repo, store_dir.name))
-    if not (over_l or over_c):
-        return f" ({n} files; within CHAR & LINE limits)", False
-    parts = ([f"over LINE limit: {over_l} file{'s' if over_l != 1 else ''}"] if over_l else []) + \
-            ([f"over CHAR limit: {over_c} description{'s' if over_c != 1 else ''}"] if over_c else [])
-    return f" ({n} files; {'; '.join(parts)})", True
+    chars = prune_limits(memory_repo, store_dir.name)
+    n, over = store_stats(store_dir, chars)
+    if not over:
+        return f" ({n} files; all descriptions within {chars} chars)", False
+    return (f" ({n} files; {over} description{'s' if over != 1 else ''} "
+            f"over {chars} chars)", True)
 
 
 def index_summary(detail):
@@ -410,7 +408,7 @@ def cmd_session_start(args):
     print("Claude: surface this block briefly in your first reply. If memory is")
     print("UNREGISTERED, poll the user: version-controlled memory, or opt out?")
     if over:
-        print("Claude: this store has memory over its prune limits; suggest /memory-prune.")
+        print("Claude: this store has descriptions over its limit; suggest /memory-prune.")
     if near:
         print("Claude: this store's index is near Claude Code's load limit; suggest /memory-prune.")
     return 0

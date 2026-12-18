@@ -15,7 +15,7 @@ lines, same order, only the values after each colon change:
     - machine: <tag>
     - project: <path>
     - sync: in sync with origin
-    - memory: version controlled -> <store path> (<N> files; within CHAR & LINE limits)
+    - memory: version controlled -> <store path> (<N> files; all descriptions within 250 chars)
     - index: MEMORY.md <N>/200 lines (<P>%), <X>/25KB (<P>%) of Claude Code's load limit
 
 The values come from the hook's `machine:`, `project:`, `sync:`,
@@ -26,7 +26,7 @@ when the hook omits it. Add nothing else to the block.
 If the memory line says UNREGISTERED, ask me -- version-controlled
 memory or opt out? -- and on my answer run `conspire register` inside
 the project (it prompts for a name and in/out). If the hook says the
-store is over its prune limits, suggest `/memory-prune` once, in your
+store has descriptions over its limit, suggest `/memory-prune` once, in your
 first reply, after the block.
 
 ## Memory conventions

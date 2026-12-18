@@ -1,7 +1,7 @@
 # conspire
 
 You have multiple projects and/or multiple machines. Conspire brings
-together your agent (primarily Claude Code) instruction files, settings, and auto-memory in one place: your private git repo easily synced across machines.
+together your agent (primarily Claude Code) instruction files, settings, and auto-memory in one place: your private git repo, easily synced across machines.
 
 ## Benefits
 
@@ -11,9 +11,13 @@ together your agent (primarily Claude Code) instruction files, settings, and aut
 
 ## Why?
 
-Anthropic declined to build cross-machine memory sync
-([claude-code#56793](https://github.com/anthropics/claude-code/issues/56793),
-closed "not planned").
+Claude Code's memory stays on one machine. From its
+[memory docs](https://code.claude.com/docs/en/memory): "Auto memory is
+machine-local. [...] Files are not shared across machines or cloud
+environments." Requests for sync
+([claude-code#87027](https://github.com/anthropics/claude-code/issues/87027),
+open; [claude-code#56793](https://github.com/anthropics/claude-code/issues/56793),
+closed for inactivity) have had no reply from Anthropic.
 
 The conspire approach is simple: your project memories are stored as markdown and synced to your private git repo.
 
@@ -34,8 +38,82 @@ Prerequisites: git, python 3.12+ (stdlib only), bash (Git Bash on Windows). Put 
 4. Start an agent in a new project, agent prompts you to run `conspire register`, opt in.
 5. Start an agent in an already registered project: session-start sync is triggered.
 6. New ritual: tell the agent you are ending the session and to prepare memory, agent prompts you to run `conspire sync`.
+7. Tell your agents how you want to write memories (ways that might be helpful for you to parse).
+8. Watch your memory store limits and run the `/memory-prune` skill as needed.
 
-## More details
+## What else?
+
+A problem we keep in check: Claude's (per-project) memory index is finite. Conspire monitors the situation and warns you when you're near the limit.
+
+A project's `MEMORY.md` is the only memory file Claude Code loads at session start and it loads **only the first 200 lines or 25KB, whichever comes first, dropping the rest with no error** (recent versions of Claude Code may warn when the index is over the limit). `MEMORY.md` is an index: its lines point to other, specific memory files with descriptions of their contents. For example:
+
+```
+$ ls ~/my_claude_memories/memory/myproj/
+MEMORY.md    build-env.md    release-plan.md
+
+$ cat MEMORY.md
+# Memory index
+
+- [build-env](build-env.md) — Conda env is pws312; gfortran from Homebrew
+- [release-plan](release-plan.md) — v2.1 waits on the netcdf fix
+```
+
+The agent opens other memory files only when the description lines look relevant.
+
+```
+$ cat build-env.md
+---
+name: build-env
+description: Conda env is pws312; gfortran from Homebrew
+metadata:
+  type: project
+---
+
+Use the conda env pws312. gfortran comes from Homebrew, not conda.
+
+**Why:** the conda gfortran fails to link netcdf on macOS.
+```
+
+In practice the 25KB fills before the 200 lines (because descriptions usually exceed 75 characters), but conspire keeps tabs on both and offers a skill to keep memory in check:
+
+- **Description limit.** You set a maximum length for one
+  `description:`, per store, in the memory repo's `prune-limits.tsv`
+  (default 250 characters; at 250 characters per description, 25KB holds about 84 memories). The session-start status reports how many
+  descriptions are over the limit.
+- **Load limit.** conspire generates `MEMORY.md` at commit and refuses
+  the commit if the result would exceed 200 lines or 25KB. The status
+  block's `index:` line shows how full the index is, and the hook
+  suggests pruning at 80%. Never edit `MEMORY.md` by hand; write a good
+  `description:` instead. More in [DEVELOPER.md](DEVELOPER.md).
+- **Pruning.** The `/memory-prune` skill proposes cuts: `**Open:**`
+  bullets that git history suggests are done, references to things that
+  no longer exist in the project, facts duplicated elsewhere, running
+  logs to collapse, and long descriptions to shorten. It builds one
+  report and applies only the items you approve. It also asks whether
+  to change the store's description limit and edits `prune-limits.tsv`
+  for you.
+
+Both limits appear in the session-start status block. Here two
+descriptions are over the store's limit and the index is at 85% of the
+load limit, so the hook suggests the skill for each:
+
+```
+conspire session status
+  machine:  mylaptop
+  project:  /Users/user_name/myproj
+  sync:     in sync with origin
+  memory:   VERSION CONTROLLED -> ~/my_claude_memories/memory/myproj (96 files; 2 descriptions over 250 chars)
+  index:    MEMORY.md 97/200 lines (49%), 21.3/25KB (85%) of Claude Code's load limit
+Claude: surface this block briefly in your first reply. If memory is
+UNREGISTERED, poll the user: version-controlled memory, or opt out?
+Claude: this store has descriptions over its limit; suggest /memory-prune.
+Claude: this store's index is near Claude Code's load limit; suggest /memory-prune.
+```
+
+A second problem is unrelated to size: a memory that is no longer true
+is still read as true by an agent. We suggest keeping your memories up to date and culling them on a regular basis. The `/memory-prune` skill is a simple start in that direction.
+
+## Details
 
 It's not particularly complex. The following introduction is intended to make the system quite transparent to the human user.
 
@@ -43,7 +121,7 @@ Conspire manages local references to your memory repo and remains separate from 
 
 Below, let `~/my_claude_memories` stand for wherever you locate your private memory repo; the name and location are yours to choose.
 
-Also note that conspire commands are described below as being run by the human user and not the agent. This choice is premised on the fact that several of the commands create git history and so are best left as a human responsibility. Individual users may green-light agents to run conspire commands if they so choose.
+Also note that conspire commands are described below as being run by the human user and not the agent. Individual users may green-light agents to run conspire commands if they so choose.
 
 ### Install + bootstrap
 
@@ -127,11 +205,7 @@ At the end of the session comes your new ritual: ask the agent to prepare memory
 
 ### Work on an already registered project: syncing explained
 
-Start Claude Code in the project as usual. At session start, the hook in `settings.json` runs `conspire session-start`, which syncs via
-
-```
-git -C ~/my_claude_memories pull --ff-only
-```
+Start Claude Code in the project as usual. At session start, the hook in `settings.json` runs `conspire session-start`, which runs the same sync as `conspire sync` (shown below): it commits anything the last session left uncommitted, pulls, and pushes.
 
 Then you'll see the conspire status block (shown in previous section). We'll assume the project is opted in below.
 
@@ -147,42 +221,12 @@ git pull --ff-only
 git push
 ```
 
-### The memory index
-
-Each project store has an index, `MEMORY.md`: the only memory file
-Claude Code loads at project session start with one line per memory file. conspire generates the `MEMORY.md` on commit from every memory file's `description:` field, and refuses the commit if it would exceed Claude Code's load limits. Never edit it by hand. More in [DEVELOPER.md](DEVELOPER.md).
-
-### Memory pruning
-
-Memory stores accumulate bloat. Much of it is dead weight: memories about work that finished, references to files or branches that no longer exist, and facts already recorded in the project's own docs or in another memory. Bloat also comes from memories growing in place: files that became running logs of dated updates, and `description:` lines that swelled into paragraphs loaded at every session start.
-
-Two kinds of limits watch for memory bloat. Both are reported in the session-start status block; when a store is over an overgrowth limit, or the index is at 80% or more of the load limit, the hook suggests running the `/memory-prune` skill:
-
-```
-conspire session status
-  machine:  mylaptop
-  project:  /Users/user_name/myproj
-  sync:     in sync with origin
-  memory:   VERSION CONTROLLED -> ~/my_claude_memories/memory/myproj (96 files; over LINE limit: 1 file; over CHAR limit: 2 descriptions)
-  index:    MEMORY.md 97/200 lines (49%), 21.3/25KB (85%) of Claude Code's load limit
-Claude: surface this block briefly in your first reply. If memory is
-UNREGISTERED, poll the user: version-controlled memory, or opt out?
-Claude: this store has memory over its prune limits; suggest /memory-prune.
-Claude: this store's index is near Claude Code's load limit; suggest /memory-prune.
-```
-
-**Overgrowth limits** are yours to determine for each project. A LINE limit (per memory file) and a CHAR limit (per `description:`) go in the memory repo's `prune-limits.tsv`. Both start at the `default` row (200 lines, 250 characters) and can be set per store. The `memory:` line reports the store against them. The `/memory-prune` skill asks whether to change them and edits the file for you.
-
-**The load limit** is Claude Code's: it reads only the first 200 lines / 25KB of `MEMORY.md` and silently drops the rest. The memory repo's pre-commit hook refuses to commit when the regenerated `MEMORY.md` would exceed that, so memories never silently stop loading; the `index:` line shows how close the store is, so you hear about it before a refused sync.
-
-In the example above, the hook suggests the `/memory-prune` skill twice because both limit kinds are over their respective thresholds. The `memory-prune` skill builds one report and then works with you interactively to change or fix only the items you approve. The skill looks for both kinds of bloat: `**Open:**` bullets that git history suggests are done, references to things that no longer exist in the project, facts duplicated elsewhere, running logs to collapse, long descriptions to shorten, and oversized files.
-
 ## Known caveats
 
 - **Keep the memory repo private.** All memory that lands in the
   memory repo is automatically shared (committed/pushed/pulled) at relatively high frequency via `conspire sync`. Be sure your memory repo is private and under your control. Nothing should be put in the repo that must not reach every machine.
 - **`conspire sync` reports "cannot fast-forward"** when two machines
-  have committed since they last agreed. In this case, `conspire sync` never merges for you; run `cd ~/my_claude_memories && git pull --rebase`. The design of one file per memory and a generated index make such conflicts rare.
+  have committed since they last agreed. In this case, `conspire sync` never merges for you; run `cd ~/my_claude_memories && git pull --rebase`. The design of one file per memory and a generated index makes such conflicts rare.
 - **A project with no git remote** is registered by its path, so the
   registry row matches only on machines that share that exact path.
 - **Installers that rewrite `~/.claude/CLAUDE.md`** (CodeGraph does)

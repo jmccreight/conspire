@@ -1,2 +1,2 @@
-# store	lines	chars	set
-default	200	250	template default
+# store	description_chars	set
+default	250	template default

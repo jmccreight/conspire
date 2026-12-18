@@ -22,7 +22,7 @@
       MEMORY.md
       release-plan.md
   memory-registry.tsv    # 3 rows: project_one in, project_two in, scratch-repo out
-  prune-limits.tsv       # per-store line/char limits for the memory-prune skill
+  prune-limits.tsv       # per-store description length limit (memory-prune skill)
   README.md
 ```
 
