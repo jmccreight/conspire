@@ -83,7 +83,7 @@ In practice the 25KB fills before the 200 lines (because descriptions usually ex
 - **Load limit.** conspire generates `MEMORY.md` at commit and refuses
   the commit if the result would exceed 200 lines or 25KB. The status
   block's `index:` line shows how full the index is, and the hook
-  suggests pruning at 80%. Never edit `MEMORY.md` by hand; write a good
+  suggests pruning at 87%. Never edit `MEMORY.md` by hand; write a good
   `description:` instead. More in [DEVELOPER.md](DEVELOPER.md).
 - **Pruning.** The `/memory-prune` skill proposes cuts: `**Open:**`
   bullets that git history suggests are done, references to things that
@@ -93,9 +93,12 @@ In practice the 25KB fills before the 200 lines (because descriptions usually ex
   to change the store's description limit and edits `prune-limits.tsv`
   for you.
 
-Both limits appear in the session-start status block. Here two
-descriptions are over the store's limit and the index is at 85% of the
-load limit, so the hook suggests the skill for each:
+Both limits appear in the session-start status block. The hook tells
+the agent to show you the block only when something needs you: the
+project is unregistered, the memory repo is not in sync with its
+origin, the machine tag is unset, a description is over the store's
+limit, or the index is at 87% or more of the load limit. Here two
+descriptions are over the limit and the index is at 89%:
 
 ```
 conspire session status
@@ -103,12 +106,20 @@ conspire session status
   project:  /Users/user_name/myproj
   sync:     in sync with origin
   memory:   VERSION CONTROLLED -> ~/my_claude_memories/memory/myproj (96 files; 2 descriptions over 250 chars)
-  index:    MEMORY.md 97/200 lines (49%), 21.3/25KB (85%) of Claude Code's load limit
-Claude: surface this block briefly in your first reply. If memory is
-UNREGISTERED, poll the user: version-controlled memory, or opt out?
-Claude: this store has descriptions over its limit; suggest /memory-prune.
-Claude: this store's index is near Claude Code's load limit; suggest /memory-prune.
+  index:    MEMORY.md 97/200 lines (48%), 22.3/25KB (89%) of Claude Code's load limit
+Claude: surface this block briefly in your first reply: 2 descriptions over 250 chars; index at 89% of the load limit. Suggest /memory-prune.
+Memory rules for this store:
+- Name the machine for any fact tied to one, and the clone if it matters.
+- `description:` is the index entry: at most 250 characters, able to stand alone. Never edit MEMORY.md; it is generated.
+- Put unfinished work under a line reading exactly `**Open:**`, one action per bullet.
+- Ignore `inbox/`: unreviewed drafts from other tools, such as Kiro. When the user asks for a review, turn each draft into a proper memory or delete it.
+- After changing a memory, remind the user to run `conspire sync`.
 ```
+
+When nothing needs you, the line after the status lines reads
+`Claude: no need to mention this.` The memory rules are printed for
+every project that has a store in the memory repo, so they do not need
+to be in your `CLAUDE.md`.
 
 A second problem is unrelated to size: a memory that is no longer true
 is still read as true by an agent. We suggest keeping your memories up to date and culling them on a regular basis. The `/memory-prune` skill is a simple start in that direction.
@@ -165,18 +176,16 @@ Memory: nothing yet -- one project store (memory/<name>/) per project, created o
 
 After install, you'll want to reconcile any files which were moved above. You could diff each `*.pre-bootstrap.*` file (listed above) against the memory repo's starter (`claude/CLAUDE.md`, `claude/settings.json`, etc.), copy what you want to keep into the memory repo, then delete the backup. Once you've finished this work, run `conspire check`.
 
-Keep two parts of the starter `CLAUDE.md` when you reconcile; conspire
-depends on them:
+Keep the **Session startup** part of the starter `CLAUDE.md` when you
+reconcile: it tells the agent how to show the status block when the
+hook asks for it, and to prompt you to register a new project.
 
-- **Session startup** tells the agent to show the status block and to
-  prompt you to register a new project.
-- **The `description:` convention** tells the agent that each memory
-  file's `description:` is its index line, to keep it under 250
-  characters, and not to edit `MEMORY.md`.
-
-The other conventions there are optional and may evolve. The main one
-is to put unfinished work under a line `**Open:**`, which helps collect
-work still in progress (i.e. todos).
+The rules for writing memories are not in `CLAUDE.md`. The
+session-start hook prints them for every project that has a store:
+each memory file's `description:` is its index line and stays within
+the store's limit, `MEMORY.md` is never edited, and unfinished work
+goes under a line `**Open:**`, which helps collect work still in
+progress (i.e. todos).
 
 ### Register a new project
 
