@@ -199,6 +199,8 @@ Start Claude Code in the project as usual. The session-start hook (details in th
     - memory: unregistered
 ```
 
+A session started with no folder runs in a new folder under `Claude/scratch-workspaces/` each time; conspire treats those as opted out and never asks about them.
+
 If the project is not yet registered, the agent will prompt you to run `conspire register`, from the project root directory. This command will ask you to:
 
 - Set a canonical name for the project (default is project repo name): e.g. `myproj`
