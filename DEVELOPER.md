@@ -91,7 +91,9 @@ the repo (it did once, through the old whole-directory skills link).
 
 Everything attached to git — the store format, index generator, both
 git hooks, the registry, machine tags — works wherever git works. Only
-the session wiring is Claude-Code-specific. Kiro's sandbox additionally
+the session wiring is Claude-Code-specific: Kiro never runs
+`conspire session-start`, so the memory rules that hook prints reach
+Kiro only through the steering file; change both together. Kiro's sandbox additionally
 cannot read the memory repo at all, so `conspire kiro-sync` bridges by
 copying: a read-only mirror under `~/.kiro/conspire/` (memory, claude,
 the registry, the machine tag), steering from `templates/kiro/steering/`
@@ -115,6 +117,12 @@ bytes — Kiro ignores them otherwise.
       pre-commit            # regenerates + validates every MEMORY.md
     templates/memory_repo/  # starter memory repo
     templates/kiro/         # steering for the Kiro adapter
+    tests/                  # unittest, stdlib only
+
+Run the tests (each builds its own temporary memory repo; nothing under
+your real `~/.conspire` or `~/.claude` is read):
+
+    python3 -m unittest discover -s ~/conspire/tests
 
 Machine-local state, all under `~/.conspire/`: `memory_repo` (path of the
 memory repo; `$CONSPIRE_MEMORY_REPO` overrides) and `machine` (this machine's

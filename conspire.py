@@ -54,6 +54,8 @@ MAX_LINES = 200          # Claude Code loads only the first 200 lines /
 MAX_BYTES = 25 * 1024    # 25KB of MEMORY.md; beyond that is silently dropped.
                          # Not queryable; from the Claude Code memory docs,
                          # checked against Claude Code 2.1.285 (see DEVELOPER.md).
+INDEX_WARN_PCT = 87      # session-start reports the index at this percent
+                         # of either limit, or more.
 
 try:
     GIT_TIMEOUT_S = int(os.environ.get("CONSPIRE_GIT_TIMEOUT", "30"))
@@ -270,8 +272,12 @@ def cmd_sync(args):
 # ---------------------------------------------------------- session hooks
 
 def sync_status_line(memory_repo):
-    """Freshness computed from git state, not from 'the sync ran'."""
-    parts = []
+    """(line, problems). Freshness computed from git state, not from
+    'the sync ran'. problems names what the user has to fix: commits
+    ahead of or behind origin, an origin with no upstream branch, or
+    changes the sync could not commit. A memory repo with no origin
+    has no upstream either, and that is not a problem."""
+    parts, problems = [], []
     r = git("rev-list", "--left-right", "--count", "@{upstream}...HEAD", cwd=memory_repo)
     if r.returncode == 0 and len(r.stdout.split()) == 2:
         behind, ahead = (int(x) for x in r.stdout.split())
@@ -281,12 +287,16 @@ def sync_status_line(memory_repo):
             note = (f" -- DIVERGED: cd {tilde(memory_repo)} && git pull --rebase"
                     if ahead and behind else "")
             parts.append(f"ahead {ahead} / behind {behind}{note}")
+            problems.append(f"memory repo ahead {ahead} / behind {behind} of origin")
     else:
         parts.append("no upstream tracking info")
+        if git("remote", "get-url", "origin", cwd=memory_repo).returncode == 0:
+            problems.append("memory repo branch has no upstream")
     st = git("status", "--porcelain", cwd=memory_repo)
     if st.returncode == 0 and st.stdout.strip():
         parts.append("uncommitted changes present")
-    return "; ".join(parts)
+        problems.append("memory repo has uncommitted changes")
+    return "; ".join(parts), problems
 
 
 def memory_state(memory_repo, proj):
@@ -357,60 +367,92 @@ def store_stats(store_dir, chars):
 
 
 def store_summary(memory_repo, detail):
-    """'(N files; all descriptions within C chars)' or '(N files; K
-    descriptions over C chars)' for a VERSION CONTROLLED memory line,
-    and whether any is over; '' if the store dir is missing."""
+    """(text, K, C) for a VERSION CONTROLLED memory line: text is
+    '(N files; all descriptions within C chars)' or '(N files; K
+    descriptions over C chars)', K the number of descriptions over
+    the store's limit C. text is '' if the store dir is missing."""
     store_dir = Path(detail[3:]).expanduser()
-    if not store_dir.is_dir():
-        return "", False
     chars = prune_limits(memory_repo, store_dir.name)
+    if not store_dir.is_dir():
+        return "", 0, chars
     n, over = store_stats(store_dir, chars)
     if not over:
-        return f" ({n} files; all descriptions within {chars} chars)", False
+        return f" ({n} files; all descriptions within {chars} chars)", 0, chars
     return (f" ({n} files; {over} description{'s' if over != 1 else ''} "
-            f"over {chars} chars)", True)
+            f"over {chars} chars)", over, chars)
 
 
 def index_summary(detail):
-    """'MEMORY.md N lines / X KB, P% of Claude Code's load limit (...)'
-    for the index: line, and whether P >= 80. Uses build_index, the
-    same generator the pre-commit hook runs, so the numbers agree."""
+    """(text, P) for the index: line: text is 'MEMORY.md N/200 lines
+    (P%), X/25KB (P%) of Claude Code's load limit', P the larger of
+    the two percentages, rounded as the text rounds them. Uses
+    build_index, the same generator the pre-commit hook runs, so the
+    numbers agree."""
     store_dir = Path(detail[3:]).expanduser()
     if not store_dir.is_dir():
-        return "", False
+        return "", 0
     content, _ = build_index(store_dir)
     n_lines, n_bytes = content.count("\n"), len(content.encode("utf-8"))
     pct = max(n_lines / MAX_LINES, n_bytes / MAX_BYTES) * 100
     return (f"MEMORY.md {n_lines}/{MAX_LINES} lines ({n_lines / MAX_LINES:.0%}), "
             f"{n_bytes / 1024:.1f}/{MAX_BYTES // 1024}KB ({n_bytes / MAX_BYTES:.0%}) "
             f"of Claude Code's load limit",
-            pct >= 80)
+            round(pct))
+
+
+MEMORY_RULES = """\
+Memory rules for this store:
+- Name the machine for any fact tied to one, and the clone if it matters.
+- `description:` is the index entry: at most {chars} characters, able to stand alone. Never edit MEMORY.md; it is generated.
+- Put unfinished work under a line reading exactly `**Open:**`, one action per bullet.
+- Ignore `inbox/`: unreviewed drafts from other tools, such as Kiro. When the user asks for a review, turn each draft into a proper memory or delete it.
+- After changing a memory, remind the user to run `conspire sync`."""
 
 
 def cmd_session_start(args):
+    """Print the status block, then one line telling Claude whether to
+    show it: only when something needs the user, and naming what. A
+    project with a store in the memory repo also gets MEMORY_RULES.
+    Every session loads this output, so keep it short."""
     memory_repo = get_memory_repo()
     cmd_sync(argparse.Namespace(quiet=True))
-    tag = machine_tag() or "UNSET (run: conspire bootstrap)"
+    tag = machine_tag()
     proj = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     state, detail = memory_state(memory_repo, proj)
-    summary, over = ("", False)
-    index, near = ("", False)
-    if state == "VERSION CONTROLLED":
-        summary, over = store_summary(memory_repo, detail)
-        index, near = index_summary(detail)
+    sync_line, sync_problems = sync_status_line(memory_repo)
+    has_store = state == "VERSION CONTROLLED"
+    summary, index, chars = "", "", 250
+    problems, asks = [], []
+    if not tag:
+        problems.append("machine tag unset")
+    if state.startswith("UNREGISTERED"):
+        problems.append("project " + state.lower())
+        asks.append("Ask the user: version-controlled memory, or opt out?")
+    problems += sync_problems
+    if has_store:
+        summary, over, chars = store_summary(memory_repo, detail)
+        index, pct = index_summary(detail)
+        if over:
+            problems.append(f"{over} description{'s' if over != 1 else ''} "
+                            f"over {chars} chars")
+        if pct >= INDEX_WARN_PCT:
+            problems.append(f"index at {pct}% of the load limit")
+        if over or pct >= INDEX_WARN_PCT:
+            asks.append("Suggest /memory-prune.")
     print("conspire session status")
-    print(f"  machine:  {tag}")
+    print(f"  machine:  {tag or 'UNSET (run: conspire bootstrap)'}")
     print(f"  project:  {proj}")
-    print(f"  sync:     {sync_status_line(memory_repo)}")
+    print(f"  sync:     {sync_line}")
     print(f"  memory:   {state} {detail}{summary}")
     if index:
         print(f"  index:    {index}")
-    print("Claude: surface this block briefly in your first reply. If memory is")
-    print("UNREGISTERED, poll the user: version-controlled memory, or opt out?")
-    if over:
-        print("Claude: this store has descriptions over its limit; suggest /memory-prune.")
-    if near:
-        print("Claude: this store's index is near Claude Code's load limit; suggest /memory-prune.")
+    if problems:
+        print(" ".join(["Claude: surface this block briefly in your first reply: "
+                        + "; ".join(problems) + "."] + asks))
+    else:
+        print("Claude: no need to mention this.")
+    if has_store:
+        print(MEMORY_RULES.format(chars=chars))
     return 0
 
 

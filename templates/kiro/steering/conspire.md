@@ -44,13 +44,15 @@ derivable from the code -- write a DRAFT to
 
     ---
     name: <kebab-slug>
-    description: <one line that can stand alone in an index>
+    description: <one line, at most 250 characters, that can stand alone in an index>
     metadata:
       type: user | feedback | project | reference
     ---
 
     <the fact. For feedback/project add **Why:** and **How to apply:**
-    lines. Name the machine tag for any machine-specific fact.>
+    lines. Name the machine tag for any machine-specific fact. Put
+    unfinished work under a line reading exactly `**Open:**`, one
+    action per bullet.>
 
 A Claude Code session later reviews the inbox: promotes drafts into the
 store or deletes them. Write drafts sparingly and factually -- they are
