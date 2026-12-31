@@ -317,6 +317,10 @@ def memory_state(memory_repo, proj):
             return "VERSION CONTROLLED", f"-> {memdir}"
         except ValueError:
             return "LOCAL (custom dir)", f"-> {memdir}"
+    # Claude's "No folder" sessions each get a new folder here; a
+    # registry row for one would never match the next.
+    if "/Claude/scratch-workspaces/" in f"{proj.as_posix()}/":
+        return "NOT VERSION CONTROLLED", "(scratch workspace)"
     idents = project_remotes(proj) | {f"path:{proj}"}
     for row in registry_rows(memory_repo):
         if idents & set(row["remotes"]):

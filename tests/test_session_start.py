@@ -148,6 +148,17 @@ class SessionStart(unittest.TestCase):
         self.assert_quiet(out)
         self.assertNotIn(RULES, out)
 
+    def test_scratch_workspace_is_quiet(self):
+        self.proj = (self.tmp / "Application Support" / "Claude"
+                     / "scratch-workspaces" / "abc")
+        self.proj.mkdir(parents=True)
+        self.env["CLAUDE_PROJECT_DIR"] = str(self.proj)
+        self.commit()
+        out = self.run_hook()
+        self.assertIn("  memory:   NOT VERSION CONTROLLED (scratch workspace)", out)
+        self.assert_quiet(out)
+        self.assertNotIn(RULES, out)
+
     # ---- each problem
 
     def test_unregistered_project(self):
